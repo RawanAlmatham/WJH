@@ -354,6 +354,17 @@ function fullDateText(value: Date | string | null | undefined) {
   }).format(new Date(value));
 }
 
+function dateTimeText(value: Date | string | null | undefined) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("ar-SA", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
 function headerDateText(value = new Date()) {
   return new Intl.DateTimeFormat("ar-SA", {
     weekday: "long",
@@ -3413,7 +3424,7 @@ function TaskDetailPage({
             </div>
           )}
         </div>
-        <div className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {[
             ["المشروع", project?.title ?? "غير مرتبط"],
             [
@@ -3429,6 +3440,8 @@ function TaskDetailPage({
               "الموعد النهائي",
               task.dueDate ? fullDateText(task.dueDate) : "غير محدد",
             ],
+            ["تاريخ إضافة المهمة", dateTimeText(task.createdAt)],
+            ["تاريخ آخر تحديث", dateTimeText(task.updatedAt)],
           ].map(([label, value]) => (
             <div key={label} className="rounded-lg bg-[#F5F2EE] px-4 py-3">
               <p className="text-[11px] text-[#62635F]">{label}</p>
