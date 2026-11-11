@@ -154,6 +154,8 @@ export type BusinessRecord = {
   version: number;
   archived: boolean;
   convertedProjectId?: number | null;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
 };
 export function businessTotals(rows: BusinessRecord[]) {
   const sum = (filter: (r: BusinessRecord) => boolean) =>

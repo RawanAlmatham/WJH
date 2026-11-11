@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { PwaInstallButton } from "@/components/PwaInstallButton";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { BrowserNotificationSettings } from "@/components/BrowserNotificationSettings";
+import TaskTimestamps from "@/components/TaskTimestamps";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -351,17 +352,6 @@ function fullDateText(value: Date | string | null | undefined) {
     day: "numeric",
     month: "long",
     year: "numeric",
-  }).format(new Date(value));
-}
-
-function dateTimeText(value: Date | string | null | undefined) {
-  if (!value) return "—";
-  return new Intl.DateTimeFormat("ar-SA", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
   }).format(new Date(value));
 }
 
@@ -3424,7 +3414,7 @@ function TaskDetailPage({
             </div>
           )}
         </div>
-        <div className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
             ["المشروع", project?.title ?? "غير مرتبط"],
             [
@@ -3440,8 +3430,6 @@ function TaskDetailPage({
               "الموعد النهائي",
               task.dueDate ? fullDateText(task.dueDate) : "غير محدد",
             ],
-            ["تاريخ إضافة المهمة", dateTimeText(task.createdAt)],
-            ["تاريخ آخر تحديث", dateTimeText(task.updatedAt)],
           ].map(([label, value]) => (
             <div key={label} className="rounded-lg bg-[#F5F2EE] px-4 py-3">
               <p className="text-[11px] text-[#62635F]">{label}</p>
@@ -3449,6 +3437,11 @@ function TaskDetailPage({
             </div>
           ))}
         </div>
+        <TaskTimestamps
+          createdAt={task.createdAt}
+          updatedAt={task.updatedAt}
+          className="mt-3"
+        />
         {canEditWork && (
           <div className="mt-5 flex flex-col gap-3 rounded-lg border border-slate-200 bg-[#FDFCFA] p-4 sm:flex-row sm:items-end">
             <Field label="تحديث الحالة">

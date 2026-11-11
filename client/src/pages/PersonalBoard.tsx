@@ -1,5 +1,6 @@
 import BoardManagementLink from "@/components/BoardManagementLink";
 import BoardAssistant from "@/components/BoardAssistant";
+import TaskTimestamps from "@/components/TaskTimestamps";
 import { useEffect, useState } from "react";
 import { BrandLogo } from "@/components/Brand";
 import { Button } from "@/components/ui/button";
@@ -397,6 +398,12 @@ export default function PersonalBoard({
               العنوان فقط مطلوب. اختر المواعيد والتصنيف إذا احتجت.
             </DialogDescription>
           </DialogHeader>
+          {editor && editor !== "new" && (
+            <TaskTimestamps
+              createdAt={editor.createdAt}
+              updatedAt={editor.updatedAt}
+            />
+          )}
           <form
             onSubmit={e => {
               e.preventDefault();

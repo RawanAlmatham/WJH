@@ -4,6 +4,7 @@ import { useIsMobile } from "@/hooks/useMobile";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { BrandLogo } from "@/components/Brand";
 import BoardAssistant from "@/components/BoardAssistant";
+import TaskTimestamps from "@/components/TaskTimestamps";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -1840,6 +1841,12 @@ function BusinessEditor({
               : "الأساس أولًا، والتفاصيل عند الحاجة."}
           </DialogDescription>
         </DialogHeader>
+        {kind === "task" && record && (
+          <TaskTimestamps
+            createdAt={record.createdAt}
+            updatedAt={record.updatedAt}
+          />
+        )}
         <form
           className="space-y-5"
           onSubmit={async e => {

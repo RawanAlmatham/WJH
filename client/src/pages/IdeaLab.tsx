@@ -1,5 +1,6 @@
 import BoardManagementLink from "@/components/BoardManagementLink";
 import BoardAssistant from "@/components/BoardAssistant";
+import TaskTimestamps from "@/components/TaskTimestamps";
 import { BrandLogo, BrandMark } from "@/components/Brand";
 import { IdeaConsultations } from "@/components/IdeaConsultations";
 import { Button } from "@/components/ui/button";
@@ -3984,6 +3985,12 @@ function TaskDialog({
             اربط المهمة بما تخدمه، وحدد من يتولاها ومتى تحتاج إلى إنجاز.
           </DialogDescription>
         </DialogHeader>
+        {task && (
+          <TaskTimestamps
+            createdAt={task.createdAt}
+            updatedAt={task.updatedAt}
+          />
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <Field label="عنوان المهمة">

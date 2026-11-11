@@ -1,6 +1,7 @@
 import BoardManagementLink from "@/components/BoardManagementLink";
 import { BrandLogo } from "@/components/Brand";
 import BoardAssistant from "@/components/BoardAssistant";
+import TaskTimestamps from "@/components/TaskTimestamps";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -923,6 +924,12 @@ function TaskDialog({
             العنوان فقط مطلوب؛ نحدد القسم والمسؤول تلقائيًا ويمكن تغييرهما.
           </DialogDescription>
         </DialogHeader>
+        {task && (
+          <TaskTimestamps
+            createdAt={task.createdAt}
+            updatedAt={task.updatedAt}
+          />
+        )}
         <form
           className="space-y-4"
           onSubmit={e => {
