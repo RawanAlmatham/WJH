@@ -69,6 +69,8 @@ export default function BoardAssistant({
   const sections = context.data?.sections ?? [];
   const members = context.data?.members ?? [];
   const isPersonal = context.data?.personal ?? false;
+  const isFitness = context.data?.fitness ?? false;
+  const hideTaskFields = isPersonal || isFitness;
   const isCommerce = context.data?.template === "commerce_import";
   const settings = trpc.assistant.settings.useQuery(undefined, {
     enabled: open,
@@ -98,10 +100,13 @@ export default function BoardAssistant({
       setDraft(null);
       setMessages(m => [
         ...m,
-        { role: "assistant", content: "تم حفظ المهام في اللوحة." },
+        {
+          role: "assistant",
+          content: isFitness ? "تم تحديث جدولك." : "تم حفظ المهام في اللوحة.",
+        },
       ]);
       await Promise.all([onSaved(), utils.assistant.context.invalidate()]);
-      toast.success("تم حفظ المهام");
+      toast.success(isFitness ? "تم تحديث الجدول" : "تم حفظ المهام");
     },
     onError,
   });
@@ -398,12 +403,25 @@ export default function BoardAssistant({
             {!messages.length && !draft && (
               <div className="rounded-xl bg-white p-4 text-sm leading-7">
                 <p className="font-bold text-[#14285F]">كيف أساعدك؟</p>
-                <p>«أضيفي مهمة تجهيز خطة الأسبوع، موعدها الخميس»</p>
-                <p>أو: «وش مهامي اليوم؟» و«لخّصي تقدم المشروع».</p>
-                <p className="mt-2 text-xs text-slate-500">
-                  أفهم مهام وحقول اللوحة الحالية. أي إضافة أو تعديل ينتظر
-                  اعتمادك.
-                </p>
+                {isFitness ? (
+                  <>
+                    <p>«انقل المشي إلى الخميس وخلّ الأربعاء راحة»</p>
+                    <p>أو: «وش نشاطي اليوم؟» و«لخّصي أسبوعي».</p>
+                    <p className="mt-2 text-xs text-slate-500">
+                      أرتّب أيام جدولك فقط، وأي تغيير ينتظر اعتمادك. لا أطّلع
+                      على ملاحظات شعورك الخاصة، ولا أقدّم تشخيصًا أو نصيحة طبية.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>«أضيفي مهمة تجهيز خطة الأسبوع، موعدها الخميس»</p>
+                    <p>أو: «وش مهامي اليوم؟» و«لخّصي تقدم المشروع».</p>
+                    <p className="mt-2 text-xs text-slate-500">
+                      أفهم مهام وحقول اللوحة الحالية. أي إضافة أو تعديل ينتظر
+                      اعتمادك.
+                    </p>
+                  </>
+                )}
               </div>
             )}
             {messages.map((m, i) => (
@@ -421,7 +439,7 @@ export default function BoardAssistant({
               <div className="space-y-3 rounded-xl border border-[#7A2E5C]/20 bg-white p-3">
                 <div className="flex items-center justify-between">
                   <h3 className="font-bold text-[#7A2E5C]">
-                    راجع المهام المقترحة
+                    {isFitness ? "راجع تعديلات الجدول" : "راجع المهام المقترحة"}
                   </h3>
                   <Button
                     size="sm"
@@ -444,14 +462,16 @@ export default function BoardAssistant({
                     className="space-y-3 rounded-lg border p-3"
                   >
                     <legend className="px-1 text-xs font-bold">
-                      {a.taskId ? "تعديل مهمة" : "مهمة جديدة"} {i + 1}
+                      {isFitness && a.taskId
+                        ? `تعديل يوم ${context.data?.taskLabels[a.taskId] ?? ""}`
+                        : `${a.taskId ? "تعديل مهمة" : "مهمة جديدة"} ${i + 1}`}
                     </legend>
                     <label className="block text-xs">
-                      عنوان المهمة
+                      {isFitness ? "النشاط" : "عنوان المهمة"}
                       <Input
                         className="mt-1"
                         value={a.title}
-                        maxLength={280}
+                        maxLength={isFitness ? 80 : 280}
                         onChange={e => edit(i, { title: e.target.value })}
                       />
                     </label>
@@ -481,7 +501,29 @@ export default function BoardAssistant({
                             ))}
                         </select>
                       </label>
-                      {!isPersonal && (
+                      {isFitness && (
+                        <label className="text-xs">
+                          المدة · دقيقة
+                          <Input
+                            type="number"
+                            min={0}
+                            max={600}
+                            value={a.minutes ?? 0}
+                            onChange={e =>
+                              edit(i, {
+                                minutes: Math.max(
+                                  0,
+                                  Math.min(
+                                    600,
+                                    Math.round(+e.target.value || 0)
+                                  )
+                                ),
+                              })
+                            }
+                          />
+                        </label>
+                      )}
+                      {!hideTaskFields && (
                         <label className="text-xs">
                           المسؤول
                           <select
@@ -506,39 +548,43 @@ export default function BoardAssistant({
                           </select>
                         </label>
                       )}
-                      <label className="text-xs">
-                        الموعد
-                        <Input
-                          type="date"
-                          value={a.dueDate ?? ""}
-                          onChange={e =>
-                            edit(i, { dueDate: e.target.value || null })
-                          }
-                        />
-                      </label>
-                      <label className="text-xs">
-                        الحالة
-                        <select
-                          className={selectClass}
-                          value={a.status}
-                          onChange={e =>
-                            edit(i, {
-                              status: e.target
-                                .value as AssistantAction["status"],
-                            })
-                          }
-                        >
-                          {Object.entries(context.data?.statusLabels ?? {}).map(
-                            ([value, name]) => (
+                      {!isFitness && (
+                        <label className="text-xs">
+                          الموعد
+                          <Input
+                            type="date"
+                            value={a.dueDate ?? ""}
+                            onChange={e =>
+                              edit(i, { dueDate: e.target.value || null })
+                            }
+                          />
+                        </label>
+                      )}
+                      {!isFitness && (
+                        <label className="text-xs">
+                          الحالة
+                          <select
+                            className={selectClass}
+                            value={a.status}
+                            onChange={e =>
+                              edit(i, {
+                                status: e.target
+                                  .value as AssistantAction["status"],
+                              })
+                            }
+                          >
+                            {Object.entries(
+                              context.data?.statusLabels ?? {}
+                            ).map(([value, name]) => (
                               <option key={value} value={value}>
                                 {name}
                               </option>
-                            )
-                          )}
-                        </select>
-                      </label>
+                            ))}
+                          </select>
+                        </label>
+                      )}
                     </div>
-                    {!isPersonal && (
+                    {!hideTaskFields && (
                       <label className="block text-xs">
                         التفاصيل
                         <Textarea
@@ -552,7 +598,7 @@ export default function BoardAssistant({
                         />
                       </label>
                     )}
-                    {!isPersonal && (
+                    {!hideTaskFields && (
                       <label className="block text-xs">
                         الأولوية
                         <select
@@ -620,7 +666,7 @@ export default function BoardAssistant({
                       </div>
                     )}
                     {context.data &&
-                      !isPersonal &&
+                      !hideTaskFields &&
                       !isCommerce &&
                       context.data.template !== "idea_lab" && (
                         <p className="text-xs text-slate-500">
@@ -689,7 +735,9 @@ export default function BoardAssistant({
                   >
                     {apply.isPending
                       ? "جارٍ الحفظ…"
-                      : `اعتماد وحفظ ${draft.actions.length === 1 ? "المهمة" : "المهام"}`}
+                      : isFitness
+                        ? "اعتماد وحفظ الجدول"
+                        : `اعتماد وحفظ ${draft.actions.length === 1 ? "المهمة" : "المهام"}`}
                   </Button>
                 )}
               </div>

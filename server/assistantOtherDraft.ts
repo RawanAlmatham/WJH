@@ -1,10 +1,11 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { getDb, calculateProjectProgress } from "./db";
 import {
   boardContext,
   validateBoardActions,
   personalAction,
+  fitnessAction,
   businessAction,
   ideaAction,
   workAction,
@@ -17,6 +18,8 @@ import {
   managementBoards,
   personalLifeCategories,
   personalLifeTasks,
+  fitnessPlanDays,
+  fitnessRoutines,
   ideaLabIdeas,
   ideaLabTasks,
   tasks as workTasks,
@@ -137,6 +140,48 @@ export async function applyOtherDraft(
           data,
         });
         await saveBusinessRecord(tx, boardId, input);
+      }
+    } else if (context.fitness) {
+      const owner = (t: typeof fitnessPlanDays | typeof fitnessRoutines) =>
+        and(eq(t.boardId, boardId), eq(t.userId, userId));
+      const routines = await tx
+        .select()
+        .from(fitnessRoutines)
+        .where(owner(fitnessRoutines))
+        .for("update");
+      const rows = await tx
+        .select()
+        .from(fitnessPlanDays)
+        .where(owner(fitnessPlanDays))
+        .for("update");
+      validateBoardActions(actions, {
+        ...context,
+        sections: routines
+          .filter(r => !r.archived)
+          .map(r => ({ id: r.id, name: r.name, archived: false })),
+        tasks: rows.map(fitnessAction),
+      });
+      for (const a of actions) {
+        const result = await tx
+          .update(fitnessPlanDays)
+          .set({
+            title: a.title,
+            minutes: a.minutes!,
+            routineId: a.sectionId,
+            version: sql`${fitnessPlanDays.version}+1`,
+          })
+          .where(
+            and(
+              eq(fitnessPlanDays.id, a.taskId!),
+              owner(fitnessPlanDays),
+              eq(fitnessPlanDays.version, a.version!)
+            )
+          );
+        if (!result[0].affectedRows)
+          throw new TRPCError({
+            code: "CONFLICT",
+            message: "تغير الجدول، اطلب اقتراحًا جديدًا",
+          });
       }
     } else if (context.personal) {
       const categories = await tx

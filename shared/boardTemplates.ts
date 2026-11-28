@@ -7,6 +7,7 @@ export const boardTemplates = [
   "idea_lab",
   "commerce_import",
   "business",
+  "fitness",
 ] as const;
 
 export type BoardTemplate = (typeof boardTemplates)[number] | string;
@@ -98,6 +99,34 @@ export const BOARD_TEMPLATE_LABELS: Record<string, BoardTemplateConfig> = {
       launches: "المواعيد",
       calendar: "التقويم",
       reports: "الملخص",
+    },
+  },
+  fitness: {
+    title: "لياقتي",
+    description:
+      "جدول أسبوعي مرن لنشاطك، وتسجيل الجلسات والأوزان، وتقدّمك بهدوء دون مقارنة مع أحد.",
+    accent: "#1E3A8A",
+    softAccent: "#E9EDF7",
+    highlights: [
+      "جدول أسبوع تعدّله بنفسك",
+      "جلسات وتمارين وأوزان وتكرارات",
+      "سجلك وملاحظاتك الصحية خاصة بك",
+    ],
+    modules: [],
+    sections: [],
+    starterTasks: [],
+    navigation: {
+      home: "اليوم",
+      weekly: "جدولي",
+      plan: "التمرين",
+      projects: "التمرين",
+      tasks: "التمرين",
+      team: "الفريق",
+      feeds: "المكتبة",
+      lessons: "الملاحظات",
+      launches: "المواعيد",
+      calendar: "جدولي",
+      reports: "التقدم",
     },
   },
   commerce_import: {

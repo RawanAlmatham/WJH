@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import * as dbModule from "./db";
 import * as personal from "./personal";
+import * as fitness from "./fitness";
 import * as business from "./business";
 import type { BusinessRecord } from "../shared/business";
 import * as commerce from "./commerce";
@@ -11,12 +12,14 @@ import {
   managementBoards,
   boardMemberships,
   personalLifeTasks,
+  fitnessPlanDays,
   ideaLabTasks,
   tasks as workTasks,
 } from "../drizzle/schema";
 import { assistantAction, type AssistantAction } from "../shared/assistant";
 import { commerceTaskFields, commerceStatusLabels } from "../shared/commerce";
 import { personalTaskFields } from "../shared/personal";
+import { fitnessDays, fitnessPlanDayFields } from "../shared/fitness";
 
 export const taskRevision = (row: unknown) =>
   parseInt(
@@ -71,6 +74,17 @@ export function personalAction(row: typeof personalLifeTasks.$inferSelect) {
     executionTime: row.executionTime,
     focusDate: row.focusDate,
     status: row.done ? "done" : "todo",
+    assigneeUserId: row.userId,
+  });
+}
+/** A weekly plan day, presented to the assistant as an editable "task". */
+export function fitnessAction(row: typeof fitnessPlanDays.$inferSelect) {
+  return basic({
+    taskId: row.id,
+    version: row.version,
+    title: row.title,
+    sectionId: row.routineId,
+    minutes: row.minutes,
     assigneeUserId: row.userId,
   });
 }
@@ -147,6 +161,9 @@ export type AssistantBoardContext = {
   sectionLabel: string;
   nullableSection: boolean;
   personal: boolean;
+  fitness: boolean;
+  /** Display name per taskId, e.g. the weekday of a fitness plan day. */
+  taskLabels: Record<number, string>;
   defaultAssigneeId: number | null;
   sections: { id: number; name: string; archived: boolean }[];
   members: { userId: number | null; name: string }[];
@@ -178,6 +195,8 @@ export async function boardContext(
     sectionLabel: "القسم",
     nullableSection: false,
     personal: false,
+    fitness: false,
+    taskLabels: {} as Record<number, string>,
     defaultAssigneeId: eligible.includes(userId) ? userId : null,
     members: [] as { userId: number | null; name: string }[],
     sections: [] as { id: number; name: string; archived: boolean }[],
@@ -267,6 +286,43 @@ export async function boardContext(
       priorityLabels: { normal: "عادية" },
     };
   }
+  if (template === "fitness") {
+    const data = await fitness.overview(boardId, userId);
+    return {
+      ...common,
+      fitness: true,
+      nullableSection: true,
+      sectionLabel: "جلسة التمرين",
+      sections: data.routines
+        .filter(r => !r.archived)
+        .map(r => ({ id: r.id, name: r.name, archived: false })),
+      tasks: data.days.map(fitnessAction),
+      taskLabels: Object.fromEntries(
+        data.days.map(d => [d.id, fitnessDays[d.weekday]])
+      ),
+      members: [{ userId, name: "أنا" }],
+      statusLabels: { todo: "ضمن الجدول" },
+      priorityLabels: { normal: "عادية" },
+      // Activity names, dates and minutes only. Notes and private
+      // feeling/discomfort check-ins are never sent to the assistant.
+      extra: {
+        days: data.days.map(d => ({
+          taskId: d.id,
+          day: fitnessDays[d.weekday],
+          date: data.week[d.weekday],
+          completed: data.doneDates.includes(data.week[d.weekday]),
+        })),
+        today: data.today,
+        recentActivity: data.logs.slice(0, 20).map(l => ({
+          date: l.date,
+          title: l.title,
+          minutes: l.minutes,
+        })),
+        scope:
+          "يرتب المساعد أيام الجدول الأسبوعي فقط: اسم النشاط والمدة والجلسة المرتبطة. لا يضيف أيامًا ولا يسجل أنشطة ولا يقرأ الملاحظات الصحية.",
+      },
+    };
+  }
   if (template === "idea_lab") {
     const data = await ideas.getIdeaLabOverview(boardId);
     return {
@@ -345,7 +401,37 @@ export function validateBoardActions(
         code: "BAD_REQUEST",
         message: "الحالة أو الأولوية غير متاحة في هذا القالب",
       });
-    if (data.personal) {
+    if (data.fitness) {
+      if (a.taskId === null)
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "أيام الجدول السبعة ثابتة؛ عدّل يومًا موجودًا",
+        });
+      fitnessPlanDayFields.parse({
+        title: a.title,
+        minutes: a.minutes,
+        routineId: a.sectionId,
+      });
+      if (
+        a.assigneeUserId !== data.members[0]?.userId ||
+        a.description ||
+        a.checklist.length ||
+        a.waitingReason ||
+        a.dueDate ||
+        a.executionDate ||
+        a.executionTime ||
+        a.focusDate
+      )
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "اقتراح الجدول يستخدم النشاط والمدة والجلسة فقط",
+        });
+    } else if (a.minutes !== null)
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: "الاقتراح يحتوي حقولًا لا يدعمها القالب",
+      });
+    else if (data.personal) {
       personalTaskFields.parse({
         title: a.title,
         categoryId: a.sectionId,

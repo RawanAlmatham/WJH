@@ -134,7 +134,9 @@ export default function BoardOnboarding({
                     <p className="mt-1 text-xs leading-6 text-[#62635F]">
                       {template === "personal"
                         ? "ابدأ بقائمة فارغة وتصنيفات جاهزة قابلة للتعديل."
-                        : "ستكون مدير المساحة ويمكنك دعوة الفريق لاحقًا."}
+                        : template === "fitness"
+                          ? "ابدأ بجدول أسبوعي عام تعدّله بنفسك. سجلك وملاحظاتك الصحية تبقى خاصة بك."
+                          : "ستكون مدير المساحة ويمكنك دعوة الفريق لاحقًا."}
                     </p>
                   </div>
                 </div>
@@ -146,9 +148,11 @@ export default function BoardOnboarding({
                     placeholder={
                       template === "personal"
                         ? "مثال: مساحتي الشخصية"
-                        : template === "commerce_import"
-                          ? "مثال: مشروع أدوات طبخ"
-                          : "مثال: فريق الفرص الجديدة"
+                        : template === "fitness"
+                          ? "مثال: مساحتي الرياضية"
+                          : template === "commerce_import"
+                            ? "مثال: مشروع أدوات طبخ"
+                            : "مثال: فريق الفرص الجديدة"
                     }
                     className="mt-2 h-11 bg-[#FDFCFA]"
                     maxLength={180}
