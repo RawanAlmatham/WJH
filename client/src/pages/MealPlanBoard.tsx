@@ -17,31 +17,41 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  ExternalLink,
   FileDown,
+  Languages,
   Loader2,
   Menu,
+  ShoppingBasket,
+  Sparkles,
   Sun,
+  Trash2,
   UtensilsCrossed,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
+  MEAL_NOTE_EN_MAX,
   MEAL_NOTE_MAX,
+  MEAL_TITLE_EN_MAX,
   MEAL_TITLE_MAX,
   addDays,
   mealDays,
+  mealEnglishReady,
+  mealNeedsEnglish,
   mealSlotLabels,
   mealSlots,
   mealWeekday,
+  type MealPdfLanguage,
   type MealSlot,
 } from "@shared/mealPlan";
-import { mealPlanPrintHtml } from "@shared/mealPlanPrint";
+import { mealPlanPrintHtml, shoppingPrintHtml } from "@shared/mealPlanPrint";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 
 type Overview = inferRouterOutputs<AppRouter>["mealPlan"]["overview"];
 type Entry = Overview["entries"][number];
-type Page = "today" | "week";
+type Page = "today" | "week" | "shopping";
 type Props = {
   user: { id: number; name?: string | null };
   board: { id: number; name: string; membershipRole: string };
@@ -79,7 +89,27 @@ const pages: Array<{
     title: "جدول الأسبوع",
     subtitle: "خطط وجبات الأسبوع كاملًا، وصدّره PDF للطباعة أو المشاركة.",
   },
+  {
+    key: "shopping",
+    label: "المقاضي",
+    icon: ShoppingBasket,
+    title: "قائمة المقاضي",
+    subtitle: "قائمة تتولد من أكل الأسبوع، وتضيف عليها ما تحتاج.",
+  },
 ];
+const pdfLanguages: Array<{ value: MealPdfLanguage; label: string }> = [
+  { value: "ar", label: "عربي" },
+  { value: "en", label: "English" },
+  { value: "both", label: "عربي + English" },
+];
+function storedLanguage(): MealPdfLanguage {
+  try {
+    const value = localStorage.getItem("wjh.mealPdfLanguage");
+    return value === "en" || value === "both" ? value : "ar";
+  } catch {
+    return "ar";
+  }
+}
 
 function openPrint(html: string) {
   const win = window.open("", "_blank", "width=1100,height=800");
@@ -127,6 +157,41 @@ export default function MealPlanBoard({
     dayIndex ?? (data && inThisWeek ? mealWeekday(data.today) : 0);
   const selectedDate = data?.week[selectedIndex];
 
+  const [pdfLanguage, setPdfLanguage] =
+    useState<MealPdfLanguage>(storedLanguage);
+  const shopping = trpc.mealPlan.shopping.useQuery(
+    { date: data?.week[0] ?? "" },
+    { enabled: Boolean(data), placeholderData: previous => previous }
+  );
+
+  /* Automatic English: whenever a cell's Arabic changes, translate the
+     week's stale cells once. A failed attempt is not retried for the same
+     text, so a missing key or a refused request never loops. */
+  const [translationError, setTranslationError] = useState<string | null>(null);
+  const attempted = useRef(new Set<string>());
+  const translate = trpc.mealPlan.translateWeek.useMutation({
+    onSuccess: async () => {
+      setTranslationError(null);
+      await refresh();
+    },
+    onError: e => setTranslationError(e.message),
+  });
+  const pending = data?.entries.filter(mealNeedsEnglish) ?? [];
+  const pendingKey = data
+    ? data.week[0] + pending.map(e => `${e.id}:${e.title}\n${e.note}`).join("|")
+    : "";
+  useEffect(() => {
+    if (!data || !canEdit || !pending.length || translate.isPending) return;
+    if (attempted.current.has(pendingKey)) return;
+    attempted.current.add(pendingKey);
+    translate.mutate({ date: data.week[0] });
+  }, [pendingKey, canEdit, translate.isPending]);
+  const retryTranslation = () => {
+    if (!data) return;
+    attempted.current.add(pendingKey);
+    translate.mutate({ date: data.week[0] });
+  };
+
   const copy = trpc.mealPlan.copyWeek.useMutation({
     onSuccess: async result => {
       await refresh();
@@ -148,16 +213,37 @@ export default function MealPlanBoard({
     if (!data) return;
     setAnchor(addDays(data.week[0], days));
   }
-  function exportPdf(mode: "week" | "day") {
+  function chooseLanguage(value: MealPdfLanguage) {
+    setPdfLanguage(value);
+    try {
+      localStorage.setItem("wjh.mealPdfLanguage", value);
+    } catch {
+      /* the choice just isn't remembered */
+    }
+  }
+  function exportPdf() {
     if (!data) return;
+    if (page === "shopping")
+      return openPrint(
+        shoppingPrintHtml({
+          boardName: board.name,
+          week: data.week,
+          items: shopping.data ?? [],
+          generatedOn: data.today,
+          language: pdfLanguage,
+        })
+      );
+    if (pdfLanguage !== "ar" && pending.length)
+      toast.message("بعض الخانات لم تُترجم بعد، فستظهر بالعربي في الملف");
     openPrint(
       mealPlanPrintHtml({
         boardName: board.name,
-        mode,
+        mode: page === "week" ? "week" : "day",
         week: data.week,
         date: selectedDate,
         entries: data.entries.map(e => ({ ...e, slot: e.slot as MealSlot })),
         generatedOn: data.today,
+        language: pdfLanguage,
       })
     );
   }
@@ -305,8 +391,8 @@ export default function MealPlanBoard({
                   <Loader2 className="size-4 animate-spin text-[#77786F]" />
                 )}
               </div>
-              <div className="flex flex-wrap gap-2">
-                {canEdit && (
+              <div className="flex flex-wrap items-center gap-2">
+                {canEdit && page !== "shopping" && (
                   <Button
                     variant="outline"
                     disabled={copy.isPending}
@@ -321,16 +407,67 @@ export default function MealPlanBoard({
                     {copy.isPending ? "جارٍ النسخ…" : "نسخ الأسبوع السابق"}
                   </Button>
                 )}
-                <Button
-                  style={{ backgroundColor: accent }}
-                  onClick={() => exportPdf(page === "week" ? "week" : "day")}
+                <select
+                  aria-label="لغة ملف PDF"
+                  className="h-9 rounded-md border border-[#DEDFDC] bg-white px-2 text-sm"
+                  value={pdfLanguage}
+                  onChange={e =>
+                    chooseLanguage(e.target.value as MealPdfLanguage)
+                  }
                 >
+                  {pdfLanguages.map(l => (
+                    <option key={l.value} value={l.value}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+                <Button style={{ backgroundColor: accent }} onClick={exportPdf}>
                   <FileDown className="size-4" />
-                  {page === "week" ? "تصدير الأسبوع PDF" : "تصدير اليوم PDF"}
+                  {page === "week"
+                    ? "تصدير الأسبوع PDF"
+                    : page === "shopping"
+                      ? "تصدير القائمة PDF"
+                      : "تصدير اليوم PDF"}
                 </Button>
               </div>
             </div>
-            {page === "week" ? (
+            {canEdit && page !== "shopping" && (
+              <p
+                role="status"
+                className="mb-4 flex flex-wrap items-center gap-2 text-xs text-[#77786F]"
+              >
+                <Languages className="size-3.5" aria-hidden="true" />
+                {translate.isPending ? (
+                  "جارٍ تجهيز الترجمة الإنجليزية…"
+                ) : translationError ? (
+                  <>
+                    <span className="text-[#7A2E5C]">
+                      لم تكتمل الترجمة التلقائية: {translationError}
+                    </span>
+                    <button
+                      type="button"
+                      className="text-[#8A4B14] underline"
+                      onClick={retryTranslation}
+                    >
+                      حاول مجددًا
+                    </button>
+                  </>
+                ) : pending.length ? (
+                  `${pending.length} خانة بانتظار الترجمة الإنجليزية`
+                ) : (
+                  "الترجمة الإنجليزية تتحدث تلقائيًا بعد كل تعديل."
+                )}
+              </p>
+            )}
+            {page === "shopping" ? (
+              <ShoppingView
+                week={data.week}
+                hasMeals={data.entries.some(e => e.title.trim())}
+                query={shopping}
+                canEdit={canEdit}
+                onError={onError}
+              />
+            ) : page === "week" ? (
               <WeekGrid
                 data={data}
                 cell={cell}
@@ -383,38 +520,64 @@ function MealButton({
   large?: boolean;
 }) {
   const filled = Boolean(entry?.title || entry?.note);
+  const english = entry && filled && mealEnglishReady(entry) ? entry : null;
   return (
-    <button
-      type="button"
-      disabled={!canEdit}
-      onClick={onClick}
-      aria-label={`${mealSlotLabels[slot]}: ${entry?.title || "فارغة"}`}
-      className={`flex h-full w-full flex-col items-start gap-1 rounded-xl border p-3 text-right transition-colors enabled:hover:border-[#8A4B14] disabled:cursor-default ${filled ? "border-[#E8E5DF] bg-white" : "border-dashed border-[#DCD6CC] bg-[#FBF9F6]"} ${large ? "min-h-28" : "min-h-20"}`}
+    <div
+      className={`flex h-full w-full flex-col rounded-xl border transition-colors hover:border-[#8A4B14] ${filled ? "border-[#E8E5DF] bg-white" : "border-dashed border-[#DCD6CC] bg-[#FBF9F6]"} ${large ? "min-h-28" : "min-h-20"}`}
     >
-      {large && (
-        <span className="text-xs font-semibold text-[#8A4B14]">
-          {mealSlotLabels[slot]}
-        </span>
+      <button
+        type="button"
+        disabled={!canEdit}
+        onClick={onClick}
+        aria-label={`${mealSlotLabels[slot]}: ${entry?.title || "فارغة"}`}
+        className="flex flex-1 flex-col items-start gap-1 p-3 text-right disabled:cursor-default"
+      >
+        {large && (
+          <span className="text-xs font-semibold text-[#8A4B14]">
+            {mealSlotLabels[slot]}
+          </span>
+        )}
+        {filled ? (
+          <>
+            <strong
+              className={`break-words font-semibold ${large ? "text-base" : "text-sm"}`}
+            >
+              {entry!.title || "—"}
+            </strong>
+            {entry!.note && (
+              <span className="text-xs break-words whitespace-pre-line text-[#77786F]">
+                {entry!.note}
+              </span>
+            )}
+            {english?.titleEn && (
+              <span
+                dir="ltr"
+                lang="en"
+                className="w-full text-left text-xs break-words text-[#4E5A6B]"
+              >
+                {english.titleEn}
+                {english.noteEn ? ` · ${english.noteEn}` : ""}
+              </span>
+            )}
+          </>
+        ) : (
+          <span className="text-xs text-[#A3A49E]">
+            {canEdit ? "＋ أضف" : "—"}
+          </span>
+        )}
+      </button>
+      {entry?.recipeUrl && (
+        <a
+          href={entry.recipeUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mx-3 mb-2 inline-flex items-center gap-1 self-start text-xs text-[#8A4B14] hover:underline"
+        >
+          <ExternalLink className="size-3" aria-hidden="true" />
+          الوصفة
+        </a>
       )}
-      {filled ? (
-        <>
-          <strong
-            className={`break-words font-semibold ${large ? "text-base" : "text-sm"}`}
-          >
-            {entry!.title || "—"}
-          </strong>
-          {entry!.note && (
-            <span className="text-xs break-words whitespace-pre-line text-[#77786F]">
-              {entry!.note}
-            </span>
-          )}
-        </>
-      ) : (
-        <span className="text-xs text-[#A3A49E]">
-          {canEdit ? "＋ أضف" : "—"}
-        </span>
-      )}
-    </button>
+    </div>
   );
 }
 
@@ -587,6 +750,11 @@ function CellEditor({
 }) {
   const [title, setTitle] = useState(entry?.title ?? "");
   const [note, setNote] = useState(entry?.note ?? "");
+  const [recipeUrl, setRecipeUrl] = useState(entry?.recipeUrl ?? "");
+  const ready = entry ? mealEnglishReady(entry) : false;
+  const [titleEn, setTitleEn] = useState(ready ? entry!.titleEn : "");
+  const [noteEn, setNoteEn] = useState(ready ? entry!.noteEn : "");
+  const [englishTouched, setEnglishTouched] = useState(false);
   const save = trpc.mealPlan.saveEntry.useMutation({
     onSuccess: async (_, input) => {
       await refresh();
@@ -598,7 +766,12 @@ function CellEditor({
     onError,
   });
   if (!editing) return null;
-  const submit = (values: { title: string; note: string }) =>
+  const submit = (values: {
+    title: string;
+    note: string;
+    recipeUrl: string | null;
+    english: { titleEn: string; noteEn: string } | null;
+  }) =>
     save.mutate({
       date: editing.date,
       slot: editing.slot,
@@ -625,7 +798,15 @@ function CellEditor({
           className="space-y-4"
           onSubmit={e => {
             e.preventDefault();
-            submit({ title: title.trim(), note: note.trim() });
+            submit({
+              title: title.trim(),
+              note: note.trim(),
+              recipeUrl: recipeUrl.trim() || null,
+              // Untouched English is regenerated from the Arabic.
+              english: englishTouched
+                ? { titleEn: titleEn.trim(), noteEn: noteEn.trim() }
+                : null,
+            });
           }}
         >
           <label className="block text-sm">
@@ -656,6 +837,57 @@ function CellEditor({
               onChange={e => setNote(e.target.value)}
             />
           </label>
+          <label className="block text-sm">
+            رابط الوصفة (اختياري)
+            <Input
+              className="mt-2"
+              dir="ltr"
+              type="url"
+              inputMode="url"
+              maxLength={500}
+              value={recipeUrl}
+              placeholder="https://"
+              onChange={e => setRecipeUrl(e.target.value)}
+            />
+          </label>
+          <details
+            className="rounded-lg border border-[#E8E5DF] p-3 text-sm"
+            open={englishTouched}
+          >
+            <summary className="cursor-pointer text-[#4E534E]">
+              بالإنجليزي{" "}
+              <span className="text-xs text-[#77786F]">
+                {englishTouched
+                  ? "· سيُحفظ كما كتبته"
+                  : "· تلقائي، ويمكنك تعديله"}
+              </span>
+            </summary>
+            <div className="mt-3 space-y-3" dir="ltr">
+              <Input
+                aria-label="اسم الأكلة بالإنجليزي"
+                lang="en"
+                maxLength={MEAL_TITLE_EN_MAX}
+                value={titleEn}
+                placeholder={ready || !entry ? "Dish name" : "Translating…"}
+                onChange={e => {
+                  setTitleEn(e.target.value);
+                  setEnglishTouched(true);
+                }}
+              />
+              <Textarea
+                aria-label="الملاحظة بالإنجليزي"
+                lang="en"
+                rows={2}
+                maxLength={MEAL_NOTE_EN_MAX}
+                value={noteEn}
+                placeholder="Note"
+                onChange={e => {
+                  setNoteEn(e.target.value);
+                  setEnglishTouched(true);
+                }}
+              />
+            </div>
+          </details>
           <div className="flex flex-wrap justify-between gap-2">
             <Button
               type="submit"
@@ -670,7 +902,14 @@ function CellEditor({
                 variant="ghost"
                 className="text-[#7A2E5C]"
                 disabled={save.isPending}
-                onClick={() => submit({ title: "", note: "" })}
+                onClick={() =>
+                  submit({
+                    title: "",
+                    note: "",
+                    recipeUrl: null,
+                    english: null,
+                  })
+                }
               >
                 إفراغ الخانة
               </Button>
@@ -679,5 +918,202 @@ function CellEditor({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+type ShoppingItem =
+  inferRouterOutputs<AppRouter>["mealPlan"]["shopping"][number];
+type ShoppingQuery = { data?: ShoppingItem[]; isLoading: boolean };
+
+function ShoppingView({
+  week,
+  hasMeals,
+  query,
+  canEdit,
+  onError,
+}: {
+  week: string[];
+  hasMeals: boolean;
+  query: ShoppingQuery;
+  canEdit: boolean;
+  onError: (e: { message: string }) => void;
+}) {
+  const utils = trpc.useUtils();
+  const refresh = () => utils.mealPlan.shopping.invalidate();
+  const fail = (e: { message: string }) => {
+    onError(e);
+    void refresh();
+  };
+  const [name, setName] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const generate = trpc.mealPlan.generateShopping.useMutation({
+    onSuccess: async result => {
+      await refresh();
+      toast.success(`تجهّزت القائمة: ${result.count} صنف`);
+    },
+    onError: fail,
+  });
+  const add = trpc.mealPlan.addShoppingItem.useMutation({
+    onSuccess: async () => {
+      setName("");
+      setQuantity("");
+      await refresh();
+    },
+    onError: fail,
+  });
+  const check = trpc.mealPlan.setShoppingChecked.useMutation({
+    onSuccess: refresh,
+    onError: fail,
+  });
+  const remove = trpc.mealPlan.removeShoppingItem.useMutation({
+    onSuccess: refresh,
+    onError: fail,
+  });
+  const items = query.data ?? [];
+  const left = items.filter(i => !i.checked).length;
+  return (
+    <div className="space-y-5">
+      <section className="rounded-2xl border border-[#E8E5DF] bg-white p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-semibold">من أكل الأسبوع</h2>
+            <p className="mt-1 text-xs leading-6 text-[#77786F]">
+              تتولد القائمة من أسماء الأكلات وملاحظاتها (لا تُفتح روابط
+              الوصفات). الكميات تقديرية. إعادة التوليد تستبدل الأصناف المولدة
+              فقط، وتبقي ما أضفته بنفسك وما أشّرت عليه.
+            </p>
+          </div>
+          {canEdit && (
+            <Button
+              style={{ backgroundColor: accent }}
+              disabled={generate.isPending || !hasMeals}
+              onClick={() => generate.mutate({ date: week[0] })}
+            >
+              {generate.isPending ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Sparkles className="size-4" />
+              )}
+              {generate.isPending
+                ? "جارٍ التجهيز…"
+                : items.some(i => i.generated)
+                  ? "إعادة توليد القائمة"
+                  : "توليد القائمة"}
+            </Button>
+          )}
+        </div>
+        {!hasMeals && (
+          <p className="mt-3 text-xs text-[#7A2E5C]">
+            أضف أكلات لهذا الأسبوع أولًا.
+          </p>
+        )}
+      </section>
+      <section className="rounded-2xl border border-[#E8E5DF] bg-white p-5">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-semibold">القائمة</h2>
+          {items.length > 0 && (
+            <span className="text-xs text-[#77786F]">
+              باقي {left} من {items.length}
+            </span>
+          )}
+        </div>
+        {query.isLoading ? (
+          <Loader2 className="mx-auto animate-spin" />
+        ) : items.length ? (
+          <ul className="divide-y divide-[#EFEBE5]">
+            {items.map(item => (
+              <li key={item.id} className="flex items-center gap-3 py-2.5">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-[#8A4B14]"
+                  aria-label={`تم شراء ${item.name}`}
+                  checked={item.checked}
+                  disabled={!canEdit || check.isPending}
+                  onChange={e =>
+                    check.mutate({ id: item.id, checked: e.target.checked })
+                  }
+                />
+                <div className="min-w-0 flex-1">
+                  <span
+                    className={`text-sm ${item.checked ? "text-[#A3A49E] line-through" : ""}`}
+                  >
+                    {item.name}
+                  </span>
+                  {item.nameEn && (
+                    <span
+                      dir="ltr"
+                      lang="en"
+                      className="mr-2 text-xs text-[#77786F]"
+                    >
+                      {item.nameEn}
+                    </span>
+                  )}
+                </div>
+                {item.quantity && (
+                  <span className="text-xs text-[#62635F]">
+                    {item.quantity}
+                  </span>
+                )}
+                {canEdit && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`حذف ${item.name}`}
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate({ id: item.id })}
+                  >
+                    <Trash2 className="size-4 text-[#77786F]" />
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-[#77786F]">
+            لا توجد أصناف بعد. ولّد القائمة من أكل الأسبوع أو أضف صنفًا.
+          </p>
+        )}
+        {canEdit && (
+          <form
+            className="mt-4 flex flex-wrap gap-2 border-t border-[#EFEBE5] pt-4"
+            onSubmit={e => {
+              e.preventDefault();
+              if (!name.trim()) return;
+              add.mutate({
+                date: week[0],
+                name: name.trim(),
+                nameEn: "",
+                quantity: quantity.trim(),
+                quantityEn: "",
+              });
+            }}
+          >
+            <Input
+              aria-label="صنف جديد"
+              className="min-w-40 flex-1"
+              maxLength={120}
+              value={name}
+              placeholder="صنف جديد، مثل: خبز"
+              onChange={e => setName(e.target.value)}
+            />
+            <Input
+              aria-label="الكمية"
+              className="w-32"
+              maxLength={60}
+              value={quantity}
+              placeholder="الكمية"
+              onChange={e => setQuantity(e.target.value)}
+            />
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={add.isPending || !name.trim()}
+            >
+              إضافة
+            </Button>
+          </form>
+        )}
+      </section>
+    </div>
   );
 }

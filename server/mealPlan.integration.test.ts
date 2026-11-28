@@ -223,6 +223,179 @@ describe.skipIf(
     ).toBe("شوربة عدس");
   });
 
+  const groqReply = (content: unknown) =>
+    new Response(
+      JSON.stringify({
+        choices: [{ message: { content: JSON.stringify(content) } }],
+      })
+    );
+
+  it("translates changed cells automatically and keeps typed English", async () => {
+    const mock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        const cells = JSON.parse(body.messages[1].content) as Array<{
+          id: number;
+          title: string;
+          note: string;
+        }>;
+        return groqReply({
+          items: cells.map(c => ({
+            id: c.id,
+            titleEn: `EN:${c.title}`,
+            noteEn: c.note ? `EN:${c.note}` : "",
+          })),
+        });
+      });
+    const before = await caller(owner).mealPlan.overview();
+    const pendingCount = before.entries.filter(
+      e => (e.title || e.note) && e.translatedFrom === null
+    ).length;
+    expect(pendingCount).toBeGreaterThan(0);
+    const result = await caller(owner).mealPlan.translateWeek({
+      date: week[0],
+    });
+    expect(result.translated).toBe(pendingCount);
+    const lunch = (await caller(owner).mealPlan.overview()).entries.find(
+      e => e.date === week[1] && e.slot === "lunch"
+    )!;
+    expect(lunch).toMatchObject({
+      titleEn: "EN:مرقوق",
+      noteEn: "EN:بدون بصل",
+    });
+    // Translation never bumps the version a partner may be editing from.
+    const versionBefore = before.entries.find(e => e.id === lunch.id)!.version;
+    expect(lunch.version).toBe(versionBefore);
+    // Nothing left to translate: no second request.
+    mock.mockClear();
+    expect(
+      (await caller(owner).mealPlan.translateWeek({ date: week[0] })).translated
+    ).toBe(0);
+    expect(mock).not.toHaveBeenCalled();
+    // Typed English and a recipe link are stored as given.
+    await caller(member).mealPlan.saveEntry({
+      date: week[1],
+      slot: "lunch",
+      title: "مرقوق",
+      note: "بدون بصل",
+      recipeUrl: "https://example.com/margoog",
+      english: { titleEn: "Margoog stew", noteEn: "No onion" },
+      version: lunch.version,
+    });
+    const typed = (await caller(owner).mealPlan.overview()).entries.find(
+      e => e.id === lunch.id
+    )!;
+    expect(typed).toMatchObject({
+      titleEn: "Margoog stew",
+      recipeUrl: "https://example.com/margoog",
+    });
+    expect(
+      (await caller(owner).mealPlan.translateWeek({ date: week[0] })).translated
+    ).toBe(0);
+    await expect(
+      caller(viewer).mealPlan.translateWeek({ date: week[0] })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("asks for a Groq key before translating for a member without one", async () => {
+    await caller(member).mealPlan.saveEntry({
+      date: week[6],
+      slot: "breakfast",
+      title: "فطائر",
+      note: "",
+      version: null,
+    });
+    await expect(
+      caller(member).mealPlan.translateWeek({ date: week[0] })
+    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+  });
+
+  it("generates the shopping list and keeps own and ticked items", async () => {
+    let call = 0;
+    const mock = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      groqReply({
+        items:
+          call++ === 0
+            ? [
+                {
+                  name: "رز",
+                  nameEn: "Rice",
+                  quantity: "2 كيلو",
+                  quantityEn: "2 kg",
+                },
+                { name: "بصل", nameEn: "Onion", quantity: "", quantityEn: "" },
+                { name: "خبز", nameEn: "Bread", quantity: "", quantityEn: "" },
+              ]
+            : [
+                {
+                  name: "رز",
+                  nameEn: "Rice",
+                  quantity: "3 كيلو",
+                  quantityEn: "3 kg",
+                },
+                { name: "خبز", nameEn: "Bread", quantity: "", quantityEn: "" },
+                {
+                  name: "عدس",
+                  nameEn: "Lentils",
+                  quantity: "",
+                  quantityEn: "",
+                },
+              ],
+      })
+    );
+    const client = caller(owner);
+    await client.mealPlan.addShoppingItem({
+      date: week[3],
+      name: "خبز",
+      nameEn: "",
+      quantity: "ربطة",
+      quantityEn: "",
+    });
+    expect(
+      (await client.mealPlan.generateShopping({ date: week[2] })).count
+    ).toBe(2);
+    const sent = String(mock.mock.calls[0][1]?.body);
+    expect(sent).toContain("مرقوق");
+    expect(sent).not.toContain("example.com");
+    let list = await client.mealPlan.shopping({ date: week[0] });
+    expect(list.map(i => i.name).sort()).toEqual(["بصل", "خبز", "رز"].sort());
+    const rice = list.find(i => i.name === "رز")!;
+    await client.mealPlan.setShoppingChecked({ id: rice.id, checked: true });
+    await client.mealPlan.generateShopping({ date: week[0] });
+    list = await client.mealPlan.shopping({ date: week[0] });
+    expect(list.map(i => i.name).sort()).toEqual(["خبز", "رز", "عدس"].sort());
+    expect(list.find(i => i.name === "رز")).toMatchObject({
+      checked: true,
+      quantity: "3 كيلو",
+      quantityEn: "3 kg",
+    });
+    expect(list.find(i => i.name === "خبز")).toMatchObject({
+      generated: false,
+      quantity: "ربطة",
+    });
+    // Another week has its own list.
+    expect(
+      await client.mealPlan.shopping({ date: addDays(week[0], 7) })
+    ).toHaveLength(0);
+    await expect(
+      caller(viewer).mealPlan.setShoppingChecked({
+        id: rice.id,
+        checked: false,
+      })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const bread = list.find(i => i.name === "خبز")!;
+    await client.mealPlan.removeShoppingItem({ id: bread.id });
+    expect(
+      (await client.mealPlan.shopping({ date: week[0] })).some(
+        i => i.id === bread.id
+      )
+    ).toBe(false);
+    await expect(
+      client.mealPlan.generateShopping({ date: addDays(week[0], 70) })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
   it("refuses meal plan calls on other templates and deleted boards", async () => {
     await createManagementBoard("شخصية", owner.id, "personal");
     await expect(caller(owner).mealPlan.overview()).rejects.toMatchObject({

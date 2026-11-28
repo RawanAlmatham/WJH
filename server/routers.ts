@@ -33,7 +33,11 @@ import {
   fitnessPlanDayFields,
   fitnessRoutineFields,
 } from "../shared/fitness";
-import { mealCopyWeek, mealEntrySave } from "../shared/mealPlan";
+import {
+  mealCopyWeek,
+  mealEntrySave,
+  mealShoppingItemFields,
+} from "../shared/mealPlan";
 import * as assistant from "./assistant";
 import { boardContext } from "./assistantBoard";
 import {
@@ -733,6 +737,38 @@ export const appRouter = router({
       .input(mealCopyWeek)
       .mutation(({ ctx, input }) =>
         mealPlan.copyWeek(ctx.activeBoardId, ctx.user.id, input)
+      ),
+    translateWeek: teamMemberProcedure
+      .input(z.object({ date: personalDate }))
+      .mutation(({ ctx, input }) =>
+        mealPlan.translateWeek(ctx.activeBoardId, ctx.user.id, input.date)
+      ),
+    shopping: boardProcedure
+      .input(z.object({ date: personalDate }))
+      .query(({ ctx, input }) =>
+        mealPlan.listShopping(ctx.activeBoardId, input.date)
+      ),
+    generateShopping: teamMemberProcedure
+      .input(z.object({ date: personalDate }))
+      .mutation(({ ctx, input }) =>
+        mealPlan.generateShopping(ctx.activeBoardId, ctx.user.id, input.date)
+      ),
+    addShoppingItem: teamMemberProcedure
+      .input(mealShoppingItemFields.extend({ date: personalDate }))
+      .mutation(({ ctx, input }) =>
+        mealPlan.addShoppingItem(ctx.activeBoardId, input)
+      ),
+    setShoppingChecked: teamMemberProcedure
+      .input(
+        z.object({ id: z.number().int().positive(), checked: z.boolean() })
+      )
+      .mutation(({ ctx, input }) =>
+        mealPlan.setShoppingChecked(ctx.activeBoardId, input)
+      ),
+    removeShoppingItem: teamMemberProcedure
+      .input(z.object({ id: z.number().int().positive() }))
+      .mutation(({ ctx, input }) =>
+        mealPlan.removeShoppingItem(ctx.activeBoardId, input.id)
       ),
   }),
   commerce: router({

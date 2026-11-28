@@ -212,6 +212,8 @@ export async function applyOtherDraft(
           slot,
           title: a.title.trim(),
           note: row?.note ?? "",
+          recipeUrl: row?.recipeUrl ?? null,
+          english: null,
           version: row?.version ?? null,
         });
       }

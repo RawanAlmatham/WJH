@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   copyPlan,
+  mealEnglishReady,
+  mealNeedsEnglish,
+  mealShoppingPlan,
+  mealSource,
+  mealTranslation,
+  shoppingKey,
   mealCopyWeek,
   mealEntrySave,
   mealSlotFromId,
@@ -9,7 +15,8 @@ import {
   recentMealTitles,
   type MealCell,
 } from "../shared/mealPlan";
-import { mealPlanPrintHtml } from "../shared/mealPlanPrint";
+import { z } from "zod";
+import { mealPlanPrintHtml, shoppingPrintHtml } from "../shared/mealPlanPrint";
 import { assistantAction } from "../shared/assistant";
 import {
   mealAssistantDates,
@@ -210,5 +217,177 @@ describe("meal plan assistant proposals", () => {
     ])
       expect(() => validateBoardActions([bad], context)).toThrow();
     expect(() => validateBoardActions([create, create], context)).toThrow();
+  });
+});
+
+describe("meal plan English, recipe links and shopping", () => {
+  it("accepts only http(s) recipe links and optional typed English", () => {
+    const base = {
+      date: "2026-11-26",
+      slot: "lunch",
+      title: "كبسة",
+      version: null,
+    };
+    expect(mealEntrySave.parse(base)).toMatchObject({
+      recipeUrl: null,
+      english: null,
+    });
+    expect(
+      mealEntrySave.parse({ ...base, recipeUrl: "https://example.com/r" })
+        .recipeUrl
+    ).toBe("https://example.com/r");
+    for (const url of ["javascript:alert(1)", "data:text/html,x", "not a url"])
+      expect(mealEntrySave.safeParse({ ...base, recipeUrl: url }).success).toBe(
+        false
+      );
+    expect(
+      mealEntrySave.safeParse({
+        ...base,
+        english: { titleEn: "x".repeat(161), noteEn: "" },
+      }).success
+    ).toBe(false);
+  });
+
+  it("treats English as stale once the Arabic changes", () => {
+    const cell = { title: "كبسة", note: "حار", translatedFrom: null };
+    expect(mealNeedsEnglish(cell)).toBe(true);
+    const done = { ...cell, translatedFrom: mealSource(cell) };
+    expect(mealEnglishReady(done)).toBe(true);
+    expect(mealNeedsEnglish(done)).toBe(false);
+    expect(mealNeedsEnglish({ ...done, title: "مندي" })).toBe(true);
+    expect(
+      mealNeedsEnglish({ title: "", note: "", translatedFrom: null })
+    ).toBe(false);
+  });
+
+  it("keeps the model replies in the strict JSON schema", () => {
+    for (const schema of [mealTranslation, mealShoppingPlan]) {
+      const json = z.toJSONSchema(schema) as any;
+      const item = json.properties.items.items;
+      expect(Object.keys(item.properties).sort()).toEqual(
+        [...item.required].sort()
+      );
+    }
+  });
+
+  it("matches shopping items regardless of spacing and diacritics", () => {
+    expect(shoppingKey("  طَمَاطِم   كرزي ")).toBe(shoppingKey("طماطم كرزي"));
+  });
+
+  it("copies English and recipe links with the cell", () => {
+    const from = mealWeek("2026-11-15");
+    const to = mealWeek("2026-11-22");
+    const cell: MealCell = {
+      date: from[2],
+      slot: "dinner",
+      title: "شوربة",
+      note: "",
+      titleEn: "Soup",
+      noteEn: "",
+      translatedFrom: mealSource({ title: "شوربة", note: "" }),
+      recipeUrl: "https://example.com/soup",
+    };
+    expect(copyPlan([cell], from, [], to)).toEqual([{ ...cell, date: to[2] }]);
+  });
+});
+
+describe("meal plan PDF languages", () => {
+  const week = mealWeek("2026-11-26");
+  const ready = (title: string, titleEn: string): MealCell => ({
+    date: week[0],
+    slot: "lunch",
+    title,
+    note: "",
+    titleEn,
+    noteEn: "",
+    translatedFrom: mealSource({ title, note: "" }),
+    recipeUrl: "https://example.com/r?a=1&b=2",
+  });
+  const base = {
+    boardName: "بيت",
+    mode: "week" as const,
+    week,
+    generatedOn: "2026-11-28",
+  };
+  it("renders English left to right with English labels", () => {
+    const html = mealPlanPrintHtml({
+      ...base,
+      language: "en",
+      entries: [
+        ready("كبسة", "Kabsa"),
+        { date: week[1], slot: "dinner", title: "جريش", note: "" },
+      ],
+    });
+    expect(html).toContain('dir="ltr"');
+    expect(html).toContain("Weekly Meal Plan");
+    expect(html).toContain("Breakfast");
+    expect(html).toContain("Sunday");
+    expect(html).toContain("Kabsa");
+    // Not translated yet: the Arabic is shown rather than nothing.
+    expect(html).toContain("جريش");
+    expect(html).toContain('href="https://example.com/r?a=1&amp;b=2"');
+    expect(html).toContain(">Recipe<");
+  });
+  it("renders both languages in one cell", () => {
+    const html = mealPlanPrintHtml({
+      ...base,
+      language: "both",
+      entries: [ready("كبسة", "Kabsa")],
+    });
+    expect(html).toContain('dir="rtl"');
+    expect(html).toContain("كبسة");
+    expect(html).toContain("Kabsa");
+    expect(html).toContain("الغداء");
+    expect(html).toContain("Lunch");
+    const pending = mealPlanPrintHtml({
+      ...base,
+      language: "both",
+      entries: [{ date: week[1], slot: "dinner", title: "جريش", note: "" }],
+    });
+    expect(pending.match(/جريش/g)).toHaveLength(1);
+  });
+  it("never writes a non-http recipe link", () => {
+    const html = mealPlanPrintHtml({
+      ...base,
+      entries: [
+        { ...ready("كبسة", "Kabsa"), recipeUrl: "javascript:alert(1)" },
+      ],
+    });
+    expect(html).not.toContain("javascript:");
+    expect(html).not.toContain("الوصفة");
+  });
+  it("prints the shopping list as an escaped checklist", () => {
+    const items = [
+      {
+        name: "رز <b>",
+        nameEn: "Rice",
+        quantity: "2 كيلو",
+        quantityEn: "2 kg",
+        checked: false,
+      },
+      { name: "بصل", nameEn: "", quantity: "", checked: true },
+    ];
+    const ar = shoppingPrintHtml({
+      boardName: "بيت",
+      week,
+      items,
+      generatedOn: "2026-11-28",
+    });
+    expect(ar).toContain("قائمة المقاضي");
+    expect(ar).toContain("رز &lt;b&gt;");
+    expect(ar).toContain("2 كيلو");
+    expect(ar).toContain('class="done"');
+    const en = shoppingPrintHtml({
+      boardName: "بيت",
+      week,
+      items,
+      generatedOn: "2026-11-28",
+      language: "en",
+    });
+    expect(en).toContain("Shopping List");
+    expect(en).toContain("Rice");
+    expect(en).toContain("2 kg");
+    // Falls back to Arabic when an item has no English yet.
+    expect(en).toContain("بصل");
   });
 });
