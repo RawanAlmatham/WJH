@@ -22,6 +22,7 @@ import * as ideaLab from "./ideaLab";
 import * as commerce from "./commerce";
 import * as personal from "./personal";
 import * as fitness from "./fitness";
+import * as mealPlan from "./mealPlan";
 import * as business from "./business";
 import { businessSave } from "../shared/business";
 import { personalTaskFields, personalDate } from "../shared/personal";
@@ -32,6 +33,11 @@ import {
   fitnessPlanDayFields,
   fitnessRoutineFields,
 } from "../shared/fitness";
+import {
+  mealCopyWeek,
+  mealEntrySave,
+  mealShoppingItemFields,
+} from "../shared/mealPlan";
 import * as assistant from "./assistant";
 import { boardContext } from "./assistantBoard";
 import {
@@ -714,6 +720,55 @@ export const appRouter = router({
       .input(z.object({ id: z.number().int().positive() }))
       .mutation(({ ctx, input }) =>
         fitness.removeCheckin(ctx.activeBoardId, ctx.user.id, input.id)
+      ),
+  }),
+  mealPlan: router({
+    overview: boardProcedure
+      .input(z.object({ date: personalDate.optional() }).optional())
+      .query(({ ctx, input }) =>
+        mealPlan.overview(ctx.activeBoardId, input?.date)
+      ),
+    saveEntry: teamMemberProcedure
+      .input(mealEntrySave)
+      .mutation(({ ctx, input }) =>
+        mealPlan.saveEntry(ctx.activeBoardId, ctx.user.id, input)
+      ),
+    copyWeek: teamMemberProcedure
+      .input(mealCopyWeek)
+      .mutation(({ ctx, input }) =>
+        mealPlan.copyWeek(ctx.activeBoardId, ctx.user.id, input)
+      ),
+    translateWeek: teamMemberProcedure
+      .input(z.object({ date: personalDate }))
+      .mutation(({ ctx, input }) =>
+        mealPlan.translateWeek(ctx.activeBoardId, ctx.user.id, input.date)
+      ),
+    shopping: boardProcedure
+      .input(z.object({ date: personalDate }))
+      .query(({ ctx, input }) =>
+        mealPlan.listShopping(ctx.activeBoardId, input.date)
+      ),
+    generateShopping: teamMemberProcedure
+      .input(z.object({ date: personalDate }))
+      .mutation(({ ctx, input }) =>
+        mealPlan.generateShopping(ctx.activeBoardId, ctx.user.id, input.date)
+      ),
+    addShoppingItem: teamMemberProcedure
+      .input(mealShoppingItemFields.extend({ date: personalDate }))
+      .mutation(({ ctx, input }) =>
+        mealPlan.addShoppingItem(ctx.activeBoardId, input)
+      ),
+    setShoppingChecked: teamMemberProcedure
+      .input(
+        z.object({ id: z.number().int().positive(), checked: z.boolean() })
+      )
+      .mutation(({ ctx, input }) =>
+        mealPlan.setShoppingChecked(ctx.activeBoardId, input)
+      ),
+    removeShoppingItem: teamMemberProcedure
+      .input(z.object({ id: z.number().int().positive() }))
+      .mutation(({ ctx, input }) =>
+        mealPlan.removeShoppingItem(ctx.activeBoardId, input.id)
       ),
   }),
   commerce: router({

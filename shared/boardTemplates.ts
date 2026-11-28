@@ -8,6 +8,7 @@ export const boardTemplates = [
   "commerce_import",
   "business",
   "fitness",
+  "meal_plan",
 ] as const;
 
 export type BoardTemplate = (typeof boardTemplates)[number] | string;
@@ -127,6 +128,34 @@ export const BOARD_TEMPLATE_LABELS: Record<string, BoardTemplateConfig> = {
       launches: "المواعيد",
       calendar: "جدولي",
       reports: "التقدم",
+    },
+  },
+  meal_plan: {
+    title: "جدول الأكل",
+    description:
+      "جدول أسبوعي مشترك للفطور والغداء والعشاء والوجبات الخفيفة، تعدّله مع أهل البيت وتصدّره PDF.",
+    accent: "#8A4B14",
+    softAccent: "#F6EDE3",
+    highlights: [
+      "أربع وجبات لكل يوم من أيام الأسبوع",
+      "نسخ الأسبوع السابق بضغطة",
+      "تصدير اليوم أو الأسبوع بصيغة PDF",
+    ],
+    modules: [],
+    sections: [],
+    starterTasks: [],
+    navigation: {
+      home: "اليوم",
+      weekly: "الأسبوع",
+      plan: "الأسبوع",
+      projects: "الأسبوع",
+      tasks: "الأسبوع",
+      team: "الأعضاء",
+      feeds: "الأسبوع",
+      lessons: "الملاحظات",
+      launches: "الأسبوع",
+      calendar: "الأسبوع",
+      reports: "الأسبوع",
     },
   },
   commerce_import: {

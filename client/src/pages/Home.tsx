@@ -2,6 +2,7 @@ import BoardManagementLink from "@/components/BoardManagementLink";
 import BoardAssistant from "@/components/BoardAssistant";
 import PersonalBoard from "./PersonalBoard";
 import FitnessBoard from "./FitnessBoard";
+import MealPlanBoard from "./MealPlanBoard";
 import { BrandLogo, BrandMark } from "@/components/Brand";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -933,6 +934,7 @@ export default function Home() {
             "commerce_import",
             "business",
             "fitness",
+            "meal_plan",
           ].includes(activeBoard.template)
       ),
       staleTime: 30_000,
@@ -949,6 +951,7 @@ export default function Home() {
         utils.commerce.overview.invalidate(),
         utils.personal.overview.invalidate(),
         utils.fitness.overview.invalidate(),
+        utils.mealPlan.overview.invalidate(),
         utils.business.overview.invalidate(),
       ]);
       toast.success("تم الانتقال إلى اللوحة");
@@ -1200,6 +1203,17 @@ export default function Home() {
   if (activeBoard?.template === "fitness")
     return (
       <FitnessBoard
+        key={activeBoard.id}
+        user={user}
+        board={activeBoard}
+        boards={boards ?? []}
+        switchingBoard={selectBoard.isPending}
+        onSelectBoard={boardId => selectBoard.mutate({ boardId })}
+      />
+    );
+  if (activeBoard?.template === "meal_plan")
+    return (
+      <MealPlanBoard
         key={activeBoard.id}
         user={user}
         board={activeBoard}

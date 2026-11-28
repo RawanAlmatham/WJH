@@ -70,7 +70,9 @@ export default function BoardAssistant({
   const members = context.data?.members ?? [];
   const isPersonal = context.data?.personal ?? false;
   const isFitness = context.data?.fitness ?? false;
-  const hideTaskFields = isPersonal || isFitness;
+  const isMeals = context.data?.meals ?? false;
+  const hideTaskFields = isPersonal || isFitness || isMeals;
+  const mealDays = context.data?.mealDays ?? [];
   const isCommerce = context.data?.template === "commerce_import";
   const settings = trpc.assistant.settings.useQuery(undefined, {
     enabled: open,
@@ -102,11 +104,15 @@ export default function BoardAssistant({
         ...m,
         {
           role: "assistant",
-          content: isFitness ? "تم تحديث جدولك." : "تم حفظ المهام في اللوحة.",
+          content: isFitness
+            ? "تم تحديث جدولك."
+            : isMeals
+              ? "تم تحديث جدول الأكل."
+              : "تم حفظ المهام في اللوحة.",
         },
       ]);
       await Promise.all([onSaved(), utils.assistant.context.invalidate()]);
-      toast.success(isFitness ? "تم تحديث الجدول" : "تم حفظ المهام");
+      toast.success(isFitness || isMeals ? "تم تحديث الجدول" : "تم حفظ المهام");
     },
     onError,
   });
@@ -403,7 +409,16 @@ export default function BoardAssistant({
             {!messages.length && !draft && (
               <div className="rounded-xl bg-white p-4 text-sm leading-7">
                 <p className="font-bold text-[#14285F]">كيف أساعدك؟</p>
-                {isFitness ? (
+                {isMeals ? (
+                  <>
+                    <p>«حطّي كبسة غداء الخميس، وشوربة عدس عشاء الجمعة»</p>
+                    <p>أو: «وش أكلنا اليوم؟» و«اقترحي فطور خفيف للأسبوع».</p>
+                    <p className="mt-2 text-xs text-slate-500">
+                      أرتّب خانات هذا الأسبوع والقادم، وأي تغيير ينتظر اعتمادك.
+                      لا أقدّم نصائح طبية أو حمية.
+                    </p>
+                  </>
+                ) : isFitness ? (
                   <>
                     <p>«انقل المشي إلى الخميس وخلّ الأربعاء راحة»</p>
                     <p>أو: «وش نشاطي اليوم؟» و«لخّصي أسبوعي».</p>
@@ -439,7 +454,9 @@ export default function BoardAssistant({
               <div className="space-y-3 rounded-xl border border-[#7A2E5C]/20 bg-white p-3">
                 <div className="flex items-center justify-between">
                   <h3 className="font-bold text-[#7A2E5C]">
-                    {isFitness ? "راجع تعديلات الجدول" : "راجع المهام المقترحة"}
+                    {isFitness || isMeals
+                      ? "راجع تعديلات الجدول"
+                      : "راجع المهام المقترحة"}
                   </h3>
                   <Button
                     size="sm"
@@ -464,14 +481,22 @@ export default function BoardAssistant({
                     <legend className="px-1 text-xs font-bold">
                       {isFitness && a.taskId
                         ? `تعديل يوم ${context.data?.taskLabels[a.taskId] ?? ""}`
-                        : `${a.taskId ? "تعديل مهمة" : "مهمة جديدة"} ${i + 1}`}
+                        : isMeals
+                          ? a.taskId
+                            ? `تعديل ${context.data?.taskLabels[a.taskId] ?? ""}`
+                            : `أكلة جديدة ${i + 1}`
+                          : `${a.taskId ? "تعديل مهمة" : "مهمة جديدة"} ${i + 1}`}
                     </legend>
                     <label className="block text-xs">
-                      {isFitness ? "النشاط" : "عنوان المهمة"}
+                      {isFitness
+                        ? "النشاط"
+                        : isMeals
+                          ? "الأكلة"
+                          : "عنوان المهمة"}
                       <Input
                         className="mt-1"
                         value={a.title}
-                        maxLength={isFitness ? 80 : 280}
+                        maxLength={isFitness ? 80 : isMeals ? 120 : 280}
                         onChange={e => edit(i, { title: e.target.value })}
                       />
                     </label>
@@ -480,6 +505,7 @@ export default function BoardAssistant({
                         {context.data?.sectionLabel ?? "القسم"}
                         <select
                           className={selectClass}
+                          disabled={isMeals && a.taskId !== null}
                           value={a.sectionId ?? ""}
                           onChange={e =>
                             edit(i, {
@@ -548,7 +574,26 @@ export default function BoardAssistant({
                           </select>
                         </label>
                       )}
-                      {!isFitness && (
+                      {isMeals && (
+                        <label className="text-xs">
+                          اليوم
+                          <select
+                            className={selectClass}
+                            disabled={a.taskId !== null}
+                            value={a.dueDate ?? ""}
+                            onChange={e =>
+                              edit(i, { dueDate: e.target.value || null })
+                            }
+                          >
+                            {mealDays.map(d => (
+                              <option key={d.date} value={d.date}>
+                                {d.day} {d.date}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {!isFitness && !isMeals && (
                         <label className="text-xs">
                           الموعد
                           <Input
@@ -560,7 +605,7 @@ export default function BoardAssistant({
                           />
                         </label>
                       )}
-                      {!isFitness && (
+                      {!isFitness && !isMeals && (
                         <label className="text-xs">
                           الحالة
                           <select
@@ -735,7 +780,7 @@ export default function BoardAssistant({
                   >
                     {apply.isPending
                       ? "جارٍ الحفظ…"
-                      : isFitness
+                      : isFitness || isMeals
                         ? "اعتماد وحفظ الجدول"
                         : `اعتماد وحفظ ${draft.actions.length === 1 ? "المهمة" : "المهام"}`}
                   </Button>

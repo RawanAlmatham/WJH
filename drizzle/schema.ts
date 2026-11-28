@@ -1336,3 +1336,53 @@ export const fitnessCheckins = mysqlTable(
   },
   t => [index("fitnessCheckins_owner_idx").on(t.boardId, t.userId, t.date)]
 );
+
+/* «جدول الأكل»: one shared meal plan per board. Each cell is a (date, slot)
+   pair; `version` stops a member from overwriting a partner's edit. */
+export const mealPlanEntries = mysqlTable(
+  "mealPlanEntries",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    boardId: int("boardId")
+      .notNull()
+      .references(() => managementBoards.id),
+    date: varchar("date", { length: 10 }).notNull(),
+    slot: varchar("slot", { length: 20 }).notNull(),
+    title: varchar("title", { length: 120 }).default("").notNull(),
+    note: varchar("note", { length: 300 }).default("").notNull(),
+    /** English version of title/note: automatic, or typed by a member. */
+    titleEn: varchar("titleEn", { length: 160 }).default("").notNull(),
+    noteEn: varchar("noteEn", { length: 400 }).default("").notNull(),
+    /** The Arabic text the English was made from; differs ⇒ needs update. */
+    translatedFrom: varchar("translatedFrom", { length: 430 }),
+    /** Optional http(s) recipe link. Never fetched by the server. */
+    recipeUrl: varchar("recipeUrl", { length: 500 }),
+    version: int("version").default(1).notNull(),
+    updatedBy: int("updatedBy").references(() => users.id),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  },
+  t => [uniqueIndex("mealPlanEntries_cell_idx").on(t.boardId, t.date, t.slot)]
+);
+
+/* Shopping list for one meal-plan week. `generated` rows come from the
+   week's meals and are replaced on regeneration; members' own rows stay. */
+export const mealShoppingItems = mysqlTable(
+  "mealShoppingItems",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    boardId: int("boardId")
+      .notNull()
+      .references(() => managementBoards.id),
+    weekStart: varchar("weekStart", { length: 10 }).notNull(),
+    name: varchar("name", { length: 120 }).notNull(),
+    nameEn: varchar("nameEn", { length: 160 }).default("").notNull(),
+    quantity: varchar("quantity", { length: 60 }).default("").notNull(),
+    quantityEn: varchar("quantityEn", { length: 60 }).default("").notNull(),
+    checked: boolean("checked").default(false).notNull(),
+    generated: boolean("generated").default(false).notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  },
+  t => [index("mealShoppingItems_week_idx").on(t.boardId, t.weekStart)]
+);
