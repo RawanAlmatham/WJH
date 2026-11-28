@@ -122,6 +122,8 @@ describe("fitness assistant proposals", () => {
     nullableSection: true,
     personal: false,
     fitness: true,
+    meals: false,
+    mealDays: [],
     taskLabels: { 11: "الأحد" },
     defaultAssigneeId: 7,
     sections: [{ id: 3, name: "جلسة قوة", archived: false }],

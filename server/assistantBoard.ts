@@ -4,6 +4,7 @@ import { TRPCError } from "@trpc/server";
 import * as dbModule from "./db";
 import * as personal from "./personal";
 import * as fitness from "./fitness";
+import * as mealPlan from "./mealPlan";
 import * as business from "./business";
 import type { BusinessRecord } from "../shared/business";
 import * as commerce from "./commerce";
@@ -13,6 +14,7 @@ import {
   boardMemberships,
   personalLifeTasks,
   fitnessPlanDays,
+  mealPlanEntries,
   ideaLabTasks,
   tasks as workTasks,
 } from "../drizzle/schema";
@@ -20,6 +22,20 @@ import { assistantAction, type AssistantAction } from "../shared/assistant";
 import { commerceTaskFields, commerceStatusLabels } from "../shared/commerce";
 import { personalTaskFields } from "../shared/personal";
 import { fitnessDays, fitnessPlanDayFields } from "../shared/fitness";
+import {
+  MEAL_ASSISTANT_DAYS,
+  MEAL_TITLE_MAX,
+  addDays as addMealDays,
+  mealDays,
+  mealSlotFromId,
+  mealSlotId,
+  mealSlotLabels,
+  mealSlots,
+  mealWeek,
+  mealWeekday,
+  type MealSlot,
+} from "../shared/mealPlan";
+import { personalToday } from "../shared/personal";
 
 export const taskRevision = (row: unknown) =>
   parseInt(
@@ -88,6 +104,25 @@ export function fitnessAction(row: typeof fitnessPlanDays.$inferSelect) {
     assigneeUserId: row.userId,
   });
 }
+/** A filled meal-plan cell (date + slot), presented as an editable "task". */
+export function mealAction(row: typeof mealPlanEntries.$inferSelect) {
+  return basic({
+    taskId: row.id,
+    version: row.version,
+    title: row.title,
+    sectionId: mealSlotId(row.slot as MealSlot),
+    dueDate: row.date,
+  });
+}
+/** This week (Sunday-first) and the next: the dates the assistant may plan. */
+export function mealAssistantDates(today = personalToday()) {
+  const start = mealWeek(today)[0];
+  return Array.from({ length: MEAL_ASSISTANT_DAYS }, (_, i) =>
+    addMealDays(start, i)
+  );
+}
+export const mealCellLabel = (date: string, slot: MealSlot) =>
+  `${mealDays[mealWeekday(date)]} ${date} · ${mealSlotLabels[slot]}`;
 export function ideaAction(row: typeof ideaLabTasks.$inferSelect) {
   return basic({
     taskId: row.id,
@@ -162,6 +197,9 @@ export type AssistantBoardContext = {
   nullableSection: boolean;
   personal: boolean;
   fitness: boolean;
+  meals: boolean;
+  /** «جدول الأكل»: the dates the assistant may plan, for the review form. */
+  mealDays: { date: string; day: string }[];
   /** Display name per taskId, e.g. the weekday of a fitness plan day. */
   taskLabels: Record<number, string>;
   defaultAssigneeId: number | null;
@@ -196,6 +234,8 @@ export async function boardContext(
     nullableSection: false,
     personal: false,
     fitness: false,
+    meals: false,
+    mealDays: [] as { date: string; day: string }[],
     taskLabels: {} as Record<number, string>,
     defaultAssigneeId: eligible.includes(userId) ? userId : null,
     members: [] as { userId: number | null; name: string }[],
@@ -323,6 +363,37 @@ export async function boardContext(
       },
     };
   }
+  if (template === "meal_plan") {
+    const dates = mealAssistantDates();
+    const rows = (await mealPlan.listRange(boardId, dates)).filter(r =>
+      r.title.trim()
+    );
+    return {
+      ...common,
+      meals: true,
+      mealDays: dates.map(date => ({ date, day: mealDays[mealWeekday(date)] })),
+      sectionLabel: "الوجبة",
+      defaultAssigneeId: null,
+      sections: mealSlots.map(slot => ({
+        id: mealSlotId(slot),
+        name: mealSlotLabels[slot],
+        archived: false,
+      })),
+      tasks: rows.map(mealAction),
+      taskLabels: Object.fromEntries(
+        rows.map(r => [r.id, mealCellLabel(r.date, r.slot as MealSlot)])
+      ),
+      members: [],
+      statusLabels: { todo: "ضمن الجدول" },
+      priorityLabels: { normal: "عادية" },
+      extra: {
+        today: personalToday(),
+        days: dates.map(date => ({ date, day: mealDays[mealWeekday(date)] })),
+        scope:
+          "يرتب المساعد خانات جدول الأكل لهذا الأسبوع والأسبوع القادم فقط: اسم الأكلة في يوم ووجبة. لا يحذف ولا يغيّر الملاحظات.",
+      },
+    };
+  }
   if (template === "idea_lab") {
     const data = await ideas.getIdeaLabOverview(boardId);
     return {
@@ -376,6 +447,7 @@ export function validateBoardActions(
   data: AssistantBoardContext
 ) {
   const ids = new Set<number>();
+  const newCells = new Set<string>();
   for (const a of actions) {
     if (
       (a.sectionId === null && !data.nullableSection) ||
@@ -431,6 +503,7 @@ export function validateBoardActions(
         code: "BAD_REQUEST",
         message: "الاقتراح يحتوي حقولًا لا يدعمها القالب",
       });
+    else if (data.meals) validateMealAction(a, data, newCells);
     else if (data.personal) {
       personalTaskFields.parse({
         title: a.title,
@@ -495,4 +568,52 @@ export function validateBoardActions(
         message: "هوية المهمة الجديدة غير صالحة",
       });
   }
+}
+
+function validateMealAction(
+  a: AssistantAction,
+  data: AssistantBoardContext,
+  newCells: Set<string>
+) {
+  const slot = mealSlotFromId(a.sectionId);
+  if (!slot || !a.dueDate || !data.mealDays.some(d => d.date === a.dueDate))
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "اختر يومًا من هذا الأسبوع أو القادم ووجبة من الجدول",
+    });
+  if (
+    a.title.length > MEAL_TITLE_MAX ||
+    a.assigneeUserId !== null ||
+    a.description ||
+    a.checklist.length ||
+    a.waitingReason ||
+    a.executionDate ||
+    a.executionTime ||
+    a.focusDate
+  )
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "اقتراح جدول الأكل يستخدم اسم الأكلة واليوم والوجبة فقط",
+    });
+  const current = a.taskId
+    ? data.tasks.find(t => t.taskId === a.taskId)
+    : undefined;
+  if (current) {
+    if (current.dueDate !== a.dueDate || current.sectionId !== a.sectionId)
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: "لنقل أكلة عدّل الخانتين بدل تغيير يوم الخانة",
+      });
+    return;
+  }
+  const key = `${a.dueDate}|${slot}`;
+  if (
+    newCells.has(key) ||
+    data.tasks.some(t => t.dueDate === a.dueDate && t.sectionId === a.sectionId)
+  )
+    throw new TRPCError({
+      code: "CONFLICT",
+      message: "هذه الخانة فيها أكلة؛ اطلب تعديلها بدل إضافة جديدة",
+    });
+  newCells.add(key);
 }

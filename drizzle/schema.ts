@@ -1336,3 +1336,24 @@ export const fitnessCheckins = mysqlTable(
   },
   t => [index("fitnessCheckins_owner_idx").on(t.boardId, t.userId, t.date)]
 );
+
+/* «جدول الأكل»: one shared meal plan per board. Each cell is a (date, slot)
+   pair; `version` stops a member from overwriting a partner's edit. */
+export const mealPlanEntries = mysqlTable(
+  "mealPlanEntries",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    boardId: int("boardId")
+      .notNull()
+      .references(() => managementBoards.id),
+    date: varchar("date", { length: 10 }).notNull(),
+    slot: varchar("slot", { length: 20 }).notNull(),
+    title: varchar("title", { length: 120 }).default("").notNull(),
+    note: varchar("note", { length: 300 }).default("").notNull(),
+    version: int("version").default(1).notNull(),
+    updatedBy: int("updatedBy").references(() => users.id),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  },
+  t => [uniqueIndex("mealPlanEntries_cell_idx").on(t.boardId, t.date, t.slot)]
+);

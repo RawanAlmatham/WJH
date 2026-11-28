@@ -1,4 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { saveCell } from "./mealPlan";
+import { mealSlotFromId } from "../shared/mealPlan";
 import { TRPCError } from "@trpc/server";
 import { getDb, calculateProjectProgress } from "./db";
 import {
@@ -6,6 +8,8 @@ import {
   validateBoardActions,
   personalAction,
   fitnessAction,
+  mealAction,
+  mealAssistantDates,
   businessAction,
   ideaAction,
   workAction,
@@ -20,6 +24,7 @@ import {
   personalLifeTasks,
   fitnessPlanDays,
   fitnessRoutines,
+  mealPlanEntries,
   ideaLabIdeas,
   ideaLabTasks,
   tasks as workTasks,
@@ -182,6 +187,33 @@ export async function applyOtherDraft(
             code: "CONFLICT",
             message: "تغير الجدول، اطلب اقتراحًا جديدًا",
           });
+      }
+    } else if (context.meals) {
+      const dates = mealAssistantDates();
+      const rows = await tx
+        .select()
+        .from(mealPlanEntries)
+        .where(
+          and(
+            eq(mealPlanEntries.boardId, boardId),
+            inArray(mealPlanEntries.date, dates)
+          )
+        )
+        .for("update");
+      validateBoardActions(actions, {
+        ...context,
+        tasks: rows.filter(r => r.title.trim()).map(mealAction),
+      });
+      for (const a of actions) {
+        const slot = mealSlotFromId(a.sectionId)!;
+        const row = rows.find(r => r.date === a.dueDate && r.slot === slot);
+        await saveCell(tx, boardId, userId, {
+          date: a.dueDate!,
+          slot,
+          title: a.title.trim(),
+          note: row?.note ?? "",
+          version: row?.version ?? null,
+        });
       }
     } else if (context.personal) {
       const categories = await tx
