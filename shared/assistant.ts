@@ -17,6 +17,8 @@ export const assistantAction = commerceTaskFields.extend({
     .nullable()
     .default(null),
   focusDate: personalDate.nullable().default(null),
+  /** «لياقتي» only: planned minutes of a weekly plan day. */
+  minutes: z.number().int().min(0).max(600).nullable().default(null),
   taskId: z.number().int().positive().nullable(),
   version: z.number().int().positive().nullable(),
 });

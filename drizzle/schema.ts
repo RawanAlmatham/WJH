@@ -1227,3 +1227,112 @@ export const businessFiles = mysqlTable(
   },
   t => [index("businessFiles_board_idx").on(t.boardId)]
 );
+
+/* «لياقتي»: every row belongs to one member of one board and is never shown
+   to other members. Check-ins (feeling/discomfort) are the most private. */
+const fitnessOwner = () => ({
+  id: int("id").autoincrement().primaryKey(),
+  boardId: int("boardId")
+    .notNull()
+    .references(() => managementBoards.id),
+  userId: int("userId")
+    .notNull()
+    .references(() => users.id),
+});
+export const fitnessPlanDays = mysqlTable(
+  "fitnessPlanDays",
+  {
+    ...fitnessOwner(),
+    weekday: int("weekday").notNull(),
+    title: varchar("title", { length: 80 }).notNull(),
+    minutes: int("minutes").default(0).notNull(),
+    routineId: int("routineId"),
+    version: int("version").default(1).notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  },
+  t => [
+    uniqueIndex("fitnessPlanDays_owner_day_idx").on(
+      t.boardId,
+      t.userId,
+      t.weekday
+    ),
+  ]
+);
+export const fitnessExercises = mysqlTable(
+  "fitnessExercises",
+  {
+    ...fitnessOwner(),
+    name: varchar("name", { length: 80 }).notNull(),
+    category: varchar("category", { length: 60 }).default("").notNull(),
+    url: varchar("url", { length: 500 }),
+    archived: boolean("archived").default(false).notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  },
+  t => [index("fitnessExercises_owner_idx").on(t.boardId, t.userId)]
+);
+export const fitnessRoutines = mysqlTable(
+  "fitnessRoutines",
+  {
+    ...fitnessOwner(),
+    name: varchar("name", { length: 80 }).notNull(),
+    exerciseIds: json("exerciseIds").$type<number[]>().notNull(),
+    archived: boolean("archived").default(false).notNull(),
+    version: int("version").default(1).notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  },
+  t => [index("fitnessRoutines_owner_idx").on(t.boardId, t.userId)]
+);
+export type FitnessSet = {
+  exerciseId: number | null;
+  name: string;
+  weightKg: number | null;
+  reps: number | null;
+  done: boolean;
+};
+export const fitnessLogs = mysqlTable(
+  "fitnessLogs",
+  {
+    ...fitnessOwner(),
+    date: varchar("date", { length: 10 }).notNull(),
+    title: varchar("title", { length: 80 }).notNull(),
+    minutes: int("minutes").default(0).notNull(),
+    note: varchar("note", { length: 500 }).default("").notNull(),
+    routineId: int("routineId"),
+    sets: json("sets").$type<FitnessSet[]>().notNull(),
+    version: int("version").default(1).notNull(),
+    deletedAt: timestamp("deletedAt"),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  },
+  t => [index("fitnessLogs_owner_date_idx").on(t.boardId, t.userId, t.date)]
+);
+export const fitnessDayMarks = mysqlTable(
+  "fitnessDayMarks",
+  {
+    ...fitnessOwner(),
+    date: varchar("date", { length: 10 }).notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  t => [
+    uniqueIndex("fitnessDayMarks_owner_date_idx").on(
+      t.boardId,
+      t.userId,
+      t.date
+    ),
+  ]
+);
+export const fitnessCheckins = mysqlTable(
+  "fitnessCheckins",
+  {
+    ...fitnessOwner(),
+    date: varchar("date", { length: 10 }).notNull(),
+    area: varchar("area", { length: 60 }).default("").notNull(),
+    level: int("level").notNull(),
+    note: varchar("note", { length: 500 }).default("").notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  t => [index("fitnessCheckins_owner_idx").on(t.boardId, t.userId, t.date)]
+);

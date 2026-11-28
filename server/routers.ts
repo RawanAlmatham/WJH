@@ -21,9 +21,17 @@ import * as notificationService from "./notifications";
 import * as ideaLab from "./ideaLab";
 import * as commerce from "./commerce";
 import * as personal from "./personal";
+import * as fitness from "./fitness";
 import * as business from "./business";
 import { businessSave } from "../shared/business";
-import { personalTaskFields } from "../shared/personal";
+import { personalTaskFields, personalDate } from "../shared/personal";
+import {
+  fitnessCheckinFields,
+  fitnessExerciseFields,
+  fitnessLogFields,
+  fitnessPlanDayFields,
+  fitnessRoutineFields,
+} from "../shared/fitness";
 import * as assistant from "./assistant";
 import { boardContext } from "./assistantBoard";
 import {
@@ -617,6 +625,95 @@ export const appRouter = router({
       )
       .mutation(({ ctx, input }) =>
         personal.setState(ctx.activeBoardId, ctx.user.id, input)
+      ),
+  }),
+  fitness: router({
+    overview: boardProcedure.query(({ ctx }) =>
+      fitness.overview(ctx.activeBoardId, ctx.user.id)
+    ),
+    savePlanDay: teamMemberProcedure
+      .input(
+        fitnessPlanDayFields.extend({
+          id: z.number().int().positive(),
+          version: z.number().int().positive(),
+        })
+      )
+      .mutation(({ ctx, input }) =>
+        fitness.savePlanDay(ctx.activeBoardId, ctx.user.id, input)
+      ),
+    setDayDone: teamMemberProcedure
+      .input(z.object({ date: personalDate, done: z.boolean() }))
+      .mutation(({ ctx, input }) =>
+        fitness.setDayDone(ctx.activeBoardId, ctx.user.id, input)
+      ),
+    saveLog: teamMemberProcedure
+      .input(
+        fitnessLogFields.extend({
+          id: z.number().int().positive().optional(),
+          version: z.number().int().positive().optional(),
+        })
+      )
+      .mutation(({ ctx, input }) =>
+        fitness.saveLog(ctx.activeBoardId, ctx.user.id, input)
+      ),
+    removeLog: teamMemberProcedure
+      .input(
+        z.object({
+          id: z.number().int().positive(),
+          version: z.number().int().positive(),
+        })
+      )
+      .mutation(({ ctx, input }) =>
+        fitness.removeLog(ctx.activeBoardId, ctx.user.id, input)
+      ),
+    saveExercise: teamMemberProcedure
+      .input(
+        fitnessExerciseFields.extend({
+          id: z.number().int().positive().optional(),
+        })
+      )
+      .mutation(({ ctx, input }) =>
+        fitness.saveExercise(ctx.activeBoardId, ctx.user.id, input)
+      ),
+    archiveExercise: teamMemberProcedure
+      .input(
+        z.object({ id: z.number().int().positive(), archived: z.boolean() })
+      )
+      .mutation(({ ctx, input }) =>
+        fitness.archiveExercise(ctx.activeBoardId, ctx.user.id, input)
+      ),
+    saveRoutine: teamMemberProcedure
+      .input(
+        fitnessRoutineFields.extend({
+          id: z.number().int().positive().optional(),
+          version: z.number().int().positive().optional(),
+        })
+      )
+      .mutation(({ ctx, input }) =>
+        fitness.saveRoutine(ctx.activeBoardId, ctx.user.id, input)
+      ),
+    archiveRoutine: teamMemberProcedure
+      .input(
+        z.object({
+          id: z.number().int().positive(),
+          version: z.number().int().positive(),
+        })
+      )
+      .mutation(({ ctx, input }) =>
+        fitness.archiveRoutine(ctx.activeBoardId, ctx.user.id, input)
+      ),
+    checkins: boardProcedure.query(({ ctx }) =>
+      fitness.listCheckins(ctx.activeBoardId, ctx.user.id)
+    ),
+    saveCheckin: teamMemberProcedure
+      .input(fitnessCheckinFields)
+      .mutation(({ ctx, input }) =>
+        fitness.saveCheckin(ctx.activeBoardId, ctx.user.id, input)
+      ),
+    removeCheckin: teamMemberProcedure
+      .input(z.object({ id: z.number().int().positive() }))
+      .mutation(({ ctx, input }) =>
+        fitness.removeCheckin(ctx.activeBoardId, ctx.user.id, input.id)
       ),
   }),
   commerce: router({
